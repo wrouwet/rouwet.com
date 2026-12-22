@@ -26,9 +26,11 @@ Made by Armin and Wim Rouwet. It's plain HTML and JavaScript: no installs, no bu
 | `index.html` | The web page |
 | `style.css` | How the page looks around the game |
 | `game.js` | The whole game |
+| `AGENTS.md` | Guide for AI assistants: where to edit, rules |
 
 Every change pushed to `main` is live on rouwet.com about a minute later.
 See [CONTRIBUTING.md](CONTRIBUTING.md) to help out.
+Using an AI assistant? Point it at [AGENTS.md](AGENTS.md): it explains where to edit what.
 
 ## License
 

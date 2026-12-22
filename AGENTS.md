@@ -41,33 +41,42 @@ Other files:
 
 ## The adventure (`adventure/`)
 
+An AI game master runs this game: it decides what happens, writes the story,
+and can create new places, items, characters and goals as the player
+explores. The world never ends. The game (in the browser) keeps the world's
+memory and saves it under the player's name.
+
 | File | What it holds | Edit it to... |
 |---|---|---|
-| `adventure/world.js` | Every room, item, character and puzzle, as plain data | add rooms, items, characters, puzzles, change texts |
-| `adventure/scenes.js` | One SVG drawing function per room (1600 x 900 canvas) | draw a picture for a new room, change the art |
-| `adventure/adventure.js` | The engine: rules, the simple command parser, talking to the AI | new kinds of actions, game logic |
+| `adventure/world.js` | The STARTING world: rooms, items, characters, facts, first goal | change how the game begins, add more starting places |
+| `adventure/scenes.js` | Hand-drawn SVG pictures for the starting rooms (1600 x 900) | change those pictures |
+| `adventure/composer.js` | Draws pictures for places the AI invents, from a scene description (setting, time, weather, light, props) | add a new setting or prop |
+| `adventure/adventure.js` | The engine: world memory, applying the AI's changes, saving, offline mode | game logic, new kinds of changes |
 | `adventure/adventure.css`, `index.html` | Layout and look | change the design |
-| `worker/` | The Cloudflare Worker that asks the AI to write the story | the AI's instructions (system prompt), model choice |
+| `worker/src/index.js` | Cloudflare Worker: the game master's instructions (system prompt), the list of settings/props, saving by name | how the AI behaves |
 
-How it works: each turn the game sends the current scene (from `world.js`)
-and what the player typed to `https://api.rouwet.com/turn`. The worker asks
-the AI for one action (move/take/use/talk/look) plus a few sentences of story.
-`adventure.js` then checks the action against the rules (locked doors, what
-you carry) and only shows the AI's story if the action is allowed. If the AI
-is unreachable, the game still works with the texts in `world.js`.
+How a turn works: the browser sends what the player typed plus the world
+memory (current place, its exits, items, characters, inventory, facts, flags,
+goal, recent story) to `https://api.rouwet.com/turn`. The worker asks the AI
+model and returns JSON with the story and changes such as `move`,
+`new_room`, `take`, `new_items`, `add_exits`, `unblock_exits`,
+`new_facts`, `goal`, `chapter_complete`. `adventure.js` applies them.
+Saves go to `https://api.rouwet.com/save/<name>` (Cloudflare KV) and to the
+browser's own storage.
 
-Adding a room: add it to `WORLD.ROOMS` with `scene`, `description`, `exits`
-and `items`, add an exit back from a neighbouring room, and add a drawing
-function with the same name to `SCENES` in `scenes.js`.
+Adding a prop or setting for AI-made places: add a drawing function to
+`PROPS` or `SETTINGS` in `composer.js`, **and** add its name to the `PROPS`
+or `SETTINGS` list at the top of `worker/src/index.js` (then Wim deploys the
+worker), so the AI knows it may use it.
 
 Rules for the adventure:
 - **Never put an API key or password in the repo.** The repo is public.
   The worker uses Cloudflare's built-in AI, which needs no key.
-- Keep game rules in `adventure.js` / `world.js`, not in the AI prompt: the AI
-  only writes text and suggests an action.
+- The world's memory is the truth. Changes the AI makes must be stored by
+  `apply()` in `adventure.js`, otherwise the game forgets them.
 - Keep the story kind and family-friendly (the worker's system prompt says so too).
-- Keep the drawings in the same style: layered silhouettes, the night-blue
-  palette, warm amber light. No emoji or clip art in the scenes.
+- Keep the drawings in the same style: layered silhouettes, soft fog, warm or
+  cold light. No emoji or clip art in the scenes.
 - Only Wim deploys the worker (`cd worker && npx wrangler deploy`); pushing the
   repo does not change it.
 

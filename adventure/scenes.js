@@ -158,6 +158,11 @@ const Scenes = (() => {
     </g>`;
   }
 
+  // Is this item still lying in this room?
+  function here(state, roomId, item) {
+    return !!state.rooms?.[roomId]?.items?.includes(item);
+  }
+
   function svg(u, extraDefs, body) {
     return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img">${defs(u, extraDefs)}${body}${vignette(u)}</svg>`;
   }
@@ -227,7 +232,7 @@ const Scenes = (() => {
       <path d="M865 735 Q1010 800 1160 735" stroke="#7a6658" stroke-width="3" fill="none" opacity=".55"/>
       <path d="M940 760 L1080 760" stroke="#191316" stroke-width="7"/>
       <path d="M868 738 C820 700 760 690 724 712" stroke="#6b5a4c" stroke-width="2.5" fill="none" opacity=".6"/>
-      ${state.items.jetty.includes("matches") ? sparkle(1012, 748) : ""}
+      ${here(state, "jetty", "matches") ? sparkle(1012, 748) : ""}
       ${fog(u, 840, 0.18, "fog-a", 13)}
     `);
   }
@@ -313,7 +318,7 @@ const Scenes = (() => {
       `<clipPath id="${u}quilt"><path d="M640 604 Q790 570 1074 598 L1074 702 L640 702 Z"/></clipPath>` +
       `<clipPath id="${u}win"><rect x="110" y="190" width="320" height="280"/></clipPath>` +
       hgrad(`${u}firelight`, [[0, "#ff9a3c", 0], [1, "#ff9a3c", 0.22]]);
-    const hasKey = state.items.cottage.includes("key");
+    const hasKey = here(state, "cottage", "key");
     return svg(u, extra, `
       <rect width="${W}" height="700" fill="url(#${u}wall)"/>
       ${planks}
@@ -386,7 +391,7 @@ const Scenes = (() => {
       vgrad(`${u}floor`, [[0, "#1a1714"], [1, "#0a0908"]]) +
       `<pattern id="${u}mesh" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
          <path d="M0 0 H22 M0 0 V22" stroke="#b7ab95" stroke-width="1.3" stroke-opacity=".55"/></pattern>`;
-    const hasOil = state.items.workshop.includes("oil");
+    const hasOil = here(state, "workshop", "oil");
     return svg(u, extra, `
       <rect width="${W}" height="720" fill="url(#${u}wall)"/>
       <rect y="720" width="${W}" height="180" fill="url(#${u}floor)"/>
@@ -518,9 +523,15 @@ const Scenes = (() => {
   const SCENES = { jetty, square, cottage, workshop, cliff, lantern };
 
   return {
-    render(sceneId, state) {
-      const fn = SCENES[sceneId];
-      return fn ? fn(state) : "";
+    // Hand-drawn rooms have a scene name; rooms the AI invents have a
+    // scene description, drawn by composer.js.
+    render(room, roomId, state) {
+      if (typeof room.scene === "string" && SCENES[room.scene]) return SCENES[room.scene](state);
+      return Composer.render(room.scene || {}, room, roomId, state);
+    },
+    lighthouse(u, x, base, h, lit) {
+      const id = `p${counter++}`;
+      return defs(id) + lighthouse(id, x, base, h, lit);
     },
   };
 })();

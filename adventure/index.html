@@ -16,7 +16,11 @@
   <header class="topbar">
     <a class="home" href="../">← rouwet.com</a>
     <span class="brand">The Last Light of Fogwick</span>
-    <button id="restart" class="ghost" type="button">Restart</button>
+    <div class="who">
+      <span class="who-name">Playing as <strong id="player-name"></strong></span>
+      <button id="switch" class="ghost" type="button">Switch player</button>
+      <button id="restart" class="ghost" type="button">New story</button>
+    </div>
   </header>
 
   <main class="layout">
@@ -26,6 +30,10 @@
       </div>
 
       <div class="panels">
+        <div class="panel panel-goal">
+          <h2>Goal</h2>
+          <p id="goal" class="goal"></p>
+        </div>
         <div class="panel">
           <h2>Paths</h2>
           <div id="exits" class="chips"></div>
@@ -58,26 +66,46 @@
 
   <div id="title" class="overlay in">
     <div class="card">
-      <p class="eyebrow">A small adventure</p>
+      <p class="eyebrow">A never-ending adventure</p>
       <h1>The Last Light<br>of Fogwick</h1>
-      <p class="lede">Fog is rolling in. The lighthouse is dark, and the fishing boat <em>Marigold</em> is still out at sea. Type what you want to do, in your own words.</p>
-      <button id="begin" class="primary" type="button">Begin</button>
-      <p class="fine">The story is written live by an AI. Made by Armin and Wim Rouwet.</p>
+      <p class="lede">Fog is rolling in. The lighthouse is dark, and the fishing boat <em>Marigold</em> is still out at sea. Type what you want to do, in your own words. The world grows wherever you go.</p>
+
+      <form id="signin" class="signin" autocomplete="off">
+        <label for="name">Your name</label>
+        <div class="signin-row">
+          <input id="name" type="text" maxlength="20" placeholder="armin" autocapitalize="none" spellcheck="false">
+          <button id="signin-go" class="primary" type="submit">Play</button>
+        </div>
+        <p id="name-help" class="fine">Your story is saved under this name, so you can continue later on any device.</p>
+      </form>
+
+      <div id="resume" class="resume" hidden>
+        <p class="lede">Welcome back, <strong id="resume-who"></strong>.<br><span id="resume-where" class="fine"></span></p>
+        <div class="resume-row">
+          <button id="resume-go" class="primary" type="button">Continue your story</button>
+          <button id="resume-new" class="ghost" type="button">Start a new one</button>
+        </div>
+        <button id="resume-back" class="link" type="button">Not you?</button>
+      </div>
+
+      <p class="fine">The story is made up live by an AI. Made by Armin and Wim Rouwet.</p>
     </div>
   </div>
 
-  <div id="ending" class="overlay" hidden>
+  <div id="chapter" class="overlay" hidden>
     <div class="card card-wide">
-      <div id="ending-scene" class="ending-scene"></div>
-      <p class="eyebrow">The end</p>
-      <h1>The Marigold<br>is home</h1>
-      <p id="ending-text" class="lede"></p>
-      <button id="again" class="primary" type="button">Play again</button>
+      <div id="chapter-scene" class="ending-scene"></div>
+      <p class="eyebrow">Chapter complete</p>
+      <h1 id="chapter-title"></h1>
+      <p id="chapter-text" class="lede"></p>
+      <p class="next-goal">Next: <span id="chapter-goal"></span></p>
+      <button id="keep-going" class="primary" type="button">Keep exploring</button>
     </div>
   </div>
 
   <script src="world.js"></script>
   <script src="scenes.js"></script>
+  <script src="composer.js"></script>
   <script src="adventure.js"></script>
 </body>
 </html>

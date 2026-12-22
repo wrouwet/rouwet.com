@@ -21,3 +21,8 @@ MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 20, period = 60 }
+
+# Saved games, one per player name.
+[[kv_namespaces]]
+binding = "SAVES"
+id = "892675b5710b4a1eb7476189282a4ed6"

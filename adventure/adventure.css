@@ -376,3 +376,49 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .controls { padding: 12px; }
   .scene-caption { padding: 30px 14px 12px; }
 }
+
+/* ----- players, goal, chapters ----- */
+
+.who { display: flex; align-items: center; gap: 8px; }
+.who-name { font-size: 13px; color: var(--muted); margin-right: 4px; }
+.who-name strong { color: var(--ink-soft); font-weight: 600; }
+
+.panels { grid-template-columns: 1fr 1fr; }
+.panel-goal { grid-column: 1 / -1; }
+.goal { margin: 0; font-family: var(--serif); font-size: 15.5px; line-height: 1.5; color: var(--ink-soft); }
+.chip .unknown {
+  font-size: 11px; font-weight: 700; color: var(--amber);
+  border: 1px solid rgba(242, 182, 96, 0.4); border-radius: 999px;
+  width: 17px; height: 17px; display: inline-grid; place-items: center;
+}
+
+.signin { margin: 0 auto; max-width: 380px; text-align: left; }
+.signin label { display: block; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.signin-row { display: flex; gap: 10px; }
+.signin-row input {
+  flex: 1; min-width: 0;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
+  color: var(--ink); font: 16px var(--sans); padding: 12px 18px; outline: 0;
+}
+.signin-row input:focus { border-color: rgba(242, 182, 96, 0.6); box-shadow: 0 0 0 4px rgba(242, 182, 96, 0.1); }
+.signin .fine { margin-top: 12px; }
+.signin-row .primary { padding: 12px 28px; }
+.resume-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.resume .ghost { padding: 12px 22px; font-size: 15px; }
+.link { background: none; border: 0; color: var(--muted); font-size: 13px; margin-top: 16px; text-decoration: underline; }
+.next-goal { font-size: 14px; color: var(--muted); margin: -12px 0 26px; }
+.next-goal span { color: var(--ink-soft); }
+
+/* ----- weather in AI-made places ----- */
+
+.rain { animation: rain 0.7s linear infinite; }
+.rain-2 { animation-delay: -0.35s; opacity: 0.6; }
+@keyframes rain { from { transform: translate(0, -900px); } to { transform: translate(-360px, 900px); } }
+.snow { animation: snow 18s linear infinite; }
+.snow-2 { animation-delay: -9s; opacity: 0.7; }
+@keyframes snow { from { transform: translate(0, -900px); } to { transform: translate(60px, 900px); } }
+.flame-c { transform-box: fill-box; transform-origin: bottom center; animation: flame 0.9s ease-in-out infinite alternate; }
+
+@media (max-width: 980px) {
+  .who-name { display: none; }
+}

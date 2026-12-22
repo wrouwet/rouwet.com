@@ -1,231 +1,354 @@
 // =====================================================================
 //  THE GAME ENGINE
-//  The rules live here: where you are, what you carry, which doors are
-//  locked. The AI only writes the story; this code decides what really
-//  happens. If the AI is unreachable, the game still works with the
-//  simple text in world.js.
+//  The world's memory lives here: every place, path, item, character,
+//  fact and goal. Each turn the AI game master gets that memory plus what
+//  the player typed, decides what happens, and sends back changes. This
+//  file applies the changes and saves the game under the player's name.
 // =====================================================================
 
-const API_URL = "https://api.rouwet.com/turn";
-const SAVE_KEY = "fogwick-save-v1";
-const DIRECTIONS = { n: "north", s: "south", e: "east", w: "west", north: "north", south: "south", east: "east", west: "west", up: "north", down: "south" };
+const API = "https://api.rouwet.com";
+const DIRECTIONS = { n: "north", s: "south", e: "east", w: "west", north: "north", south: "south", east: "east", west: "west", up: "up", down: "down" };
+const ARROWS = { north: "↑", south: "↓", east: "→", west: "←", up: "↑", down: "↓" };
+const OPPOSITE = { north: "south", south: "north", east: "west", west: "east", up: "down", down: "up" };
+
+// What the flags in the hand-drawn pictures mean, so the AI can set them.
+const FLAG_HINTS = {
+  doorOpen: "the lighthouse door is unlocked",
+  lampOiled: "the great lamp has oil in it",
+  lampLit: "the great lamp is lit and shining",
+};
 
 let state = null;
+let player = null;
 let busy = false;
-let aiOnline = true;
 
 const $ = (sel) => document.querySelector(sel);
 
 // ---------------------------------------------------------------------
-//  Game state
+//  A new world, copied from world.js
 // ---------------------------------------------------------------------
 
-function newState() {
-  const items = {};
-  for (const [id, room] of Object.entries(WORLD.ROOMS)) items[id] = [...(room.items || [])];
-  return { room: WORLD.start, inventory: [], items, flags: {}, unlocked: {}, log: [], visited: [WORLD.start], won: false, talks: {} };
-}
-
-function save() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
-}
-
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    return s && s.room && WORLD.ROOMS[s.room] && !s.won ? s : null;
-  } catch { return null; }
-}
-
-const room = () => WORLD.ROOMS[state.room];
-const isLocked = (roomId, dir) => !!WORLD.ROOMS[roomId].locked?.[dir] && !state.unlocked[`${roomId}.${dir}`];
-
-function targetState(id) {
-  if (id === "door") return state.flags.doorOpen ? "unlocked and open" : "locked; needs the iron key";
-  if (id === "lamp") {
-    if (state.flags.lampLit) return "burning bright";
-    if (state.flags.lampOiled) return "full of oil but not lit; needs a flame";
-    return "dry and dark; needs oil first, then a flame";
+function newState(name) {
+  const rooms = {};
+  for (const [id, r] of Object.entries(WORLD.ROOMS)) {
+    const exits = {};
+    for (const [label, e] of Object.entries(r.exits)) exits[label] = { to: e.to ?? null, hint: e.hint || "", blocked: e.blocked || null };
+    rooms[id] = { name: r.name, scene: r.scene, description: r.description, exits, items: [...(r.items || [])], characters: [...(r.characters || [])] };
   }
-  return "";
-}
-
-// What the AI is told about the current moment.
-function sceneForAI() {
-  const r = room();
   return {
-    location: r.name,
-    description: r.description,
-    exits: Object.entries(r.exits).map(([direction, to]) => ({
-      direction,
-      leads_to: WORLD.ROOMS[to].name,
-      leads_to_description: WORLD.ROOMS[to].description.split(". ")[0] + ".",
-      locked: isLocked(state.room, direction),
-    })),
-    items_here: state.items[state.room].map((id) => ({ id, name: WORLD.ITEMS[id].name, description: WORLD.ITEMS[id].description })),
-    characters_here: (r.characters || []).map((id) => {
-      const c = WORLD.CHARACTERS[id];
-      return { id, name: c.name, description: c.description, personality: c.personality, knows: c.knows };
-    }),
-    targets_here: (r.targets || []).map((id) => ({ id, name: WORLD.TARGETS[id].name, state: targetState(id) })),
-    inventory: state.inventory.map((id) => ({ id, name: WORLD.ITEMS[id].name })),
+    version: 2,
+    player: name,
+    room: WORLD.start,
+    time: WORLD.time,
+    goal: WORLD.goal,
+    facts: [...WORLD.facts],
+    flags: {},
+    rooms,
+    items: JSON.parse(JSON.stringify(WORLD.ITEMS)),
+    characters: JSON.parse(JSON.stringify(WORLD.CHARACTERS)),
+    inventory: [],
+    visited: [WORLD.start],
+    chapters: [],
+    log: [],
+    turns: 0,
   };
 }
 
+const room = () => state.rooms[state.room];
+
 // ---------------------------------------------------------------------
-//  Understanding simple commands without the AI
+//  Saving: on the server under the player's name, plus a copy in this
+//  browser in case the server can't be reached.
 // ---------------------------------------------------------------------
 
-function findIn(text, dict, ids) {
-  let best = null;
-  let bestLen = 0;
-  for (const id of ids) {
-    for (const w of [id, ...(dict[id].words || []), dict[id].name.toLowerCase()]) {
-      if (text.includes(w) && w.length > bestLen) { best = id; bestLen = w.length; }
-    }
-  }
-  return best;
+const localKey = (name) => `fogwick-v2-${name}`;
+
+function cleanName(raw) {
+  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
 }
 
-function localParse(raw) {
-  const text = raw.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\b(the|a|an|to|at)\b/g, " ").replace(/\s+/g, " ").trim();
-  if (!text) return null;
+async function loadGame(name) {
+  let server = null;
+  try {
+    const res = await fetch(`${API}/save/${name}`);
+    if (res.ok) server = await res.json();
+  } catch {}
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(localKey(name))); } catch {}
+  const ok = (s) => s && s.version === 2 && s.rooms && s.rooms[s.room];
+  if (ok(server) && ok(local)) return (local.turns || 0) > (server.turns || 0) ? local : server;
+  return ok(server) ? server : ok(local) ? local : null;
+}
+
+let saveTimer = null;
+function saveGame() {
+  const data = JSON.stringify(state);
+  try { localStorage.setItem(localKey(player), data); } catch {}
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fetch(`${API}/save/${player}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: data }).catch(() => {});
+  }, 400);
+}
+
+// ---------------------------------------------------------------------
+//  What the game master gets to see
+// ---------------------------------------------------------------------
+
+function worldForAI() {
+  const r = room();
+  const itemInfo = (id) => ({ id, name: state.items[id]?.name || id, description: state.items[id]?.description || "" });
+  return {
+    goal: state.goal,
+    time: state.time,
+    facts: state.facts.slice(-40),
+    flags: state.flags,
+    flag_meanings: FLAG_HINTS,
+    chapters_done: state.chapters,
+    here: {
+      id: state.room,
+      name: r.name,
+      description: r.description,
+      exits: Object.entries(r.exits).map(([label, e]) => ({
+        label,
+        leads_to: e.to ? state.rooms[e.to]?.name || "unexplored" : "unexplored",
+        hint: e.hint,
+        blocked: e.blocked || null,
+      })),
+      items: r.items.map(itemInfo),
+      characters: r.characters.map((id) => ({ id, ...state.characters[id] })),
+    },
+    inventory: state.inventory.map(itemInfo),
+    known_places: state.visited.slice(-25).map((id) => ({ id, name: state.rooms[id].name, summary: state.rooms[id].description.split(". ")[0] })),
+    recent_story: state.log.slice(-10).map((l) => (l.kind === "you" ? `> ${l.text}` : l.text).slice(0, 300)),
+  };
+}
+
+// Does the player want to walk along one of the exits? ("follow the shore"
+// -> "along the shore"). Then the game master is told, so it never forgets
+// to create the place behind an unexplored exit.
+const MOVE_WORDS = /^(go|walk|follow|head|run|climb|enter|explore|wander|swim|sail|cross|continue|take|step|move|sneak|hike)\b/;
+const SMALL_WORDS = new Set(["the", "a", "an", "to", "along", "into", "in", "through", "down", "up", "back", "of", "on", "path", "way"]);
+
+function moveIntent(input) {
+  const text = input.toLowerCase().replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
   const words = text.split(" ");
-  const allItems = Object.keys(WORLD.ITEMS);
-  const allTargets = Object.keys(WORLD.TARGETS);
-
-  if (words.length <= 2 && DIRECTIONS[words[words.length - 1]] && (words.length === 1 || ["go", "walk", "run", "head"].includes(words[0])))
-    return { type: "move", direction: DIRECTIONS[words[words.length - 1]] };
-  if (["l", "look"].includes(text)) return { type: "look" };
-  if (["i", "inv", "inventory"].includes(text)) return { type: "inventory" };
-
-  if (/^(take|get|grab|pick up|pick)\b/.test(text)) {
-    const item = findIn(text, WORLD.ITEMS, allItems);
-    if (item) return { type: "take", item };
-  }
-  if (/^(talk|speak|ask|chat)\b/.test(text)) {
-    const target = findIn(text, WORLD.CHARACTERS, Object.keys(WORLD.CHARACTERS));
-    if (target) return { type: "talk", target };
-  }
-  if (/^unlock\b|^open door\b/.test(text) && state.inventory.includes("key")) return { type: "use", item: "key", target: "door" };
-  if (/^light\b|^strike\b/.test(text) && state.inventory.includes("matches")) return { type: "use", item: "matches", target: "lamp" };
-  if (/^(fill|pour|oil)\b/.test(text) && state.inventory.includes("oil")) return { type: "use", item: "oil", target: "lamp" };
-  if (/^use\b/.test(text)) {
-    const [itemPart, targetPart = ""] = text.split(/ (?:on|with|in|into) /);
-    const item = findIn(itemPart, WORLD.ITEMS, allItems);
-    const target = findIn(targetPart || text, WORLD.TARGETS, allTargets);
-    if (item && target) return { type: "use", item, target };
+  const exits = room().exits;
+  if (words.length <= 2 && DIRECTIONS[words[words.length - 1]] && exits[DIRECTIONS[words[words.length - 1]]]) return DIRECTIONS[words[words.length - 1]];
+  if (exits[text]) return text;
+  if (!MOVE_WORDS.test(text)) return null;
+  for (const label of Object.keys(exits)) {
+    if (new RegExp(`\\b${label}\\b`).test(text)) return label;
+    const key = label.split(" ").filter((w) => !SMALL_WORDS.has(w));
+    if (key.length && key.every((w) => words.includes(w))) return label;
   }
   return null;
 }
 
-// The AI may name things slightly differently ("iron key" for "key").
-function normalizeId(value, dict) {
-  if (!value) return null;
-  if (dict[value]) return value;
-  return findIn(value.toLowerCase(), dict, Object.keys(dict));
+async function askAI(input) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const res = await fetch(`${API}/turn`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input, world: worldForAI(), intent: intentFor(input) }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const data = await res.json();
+    if (!data || typeof data.narration !== "string") throw new Error("empty");
+    setOnline(true);
+    return data;
+  } catch {
+    setOnline(false);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function intentFor(input) {
+  const label = moveIntent(input);
+  if (!label) return null;
+  const e = room().exits[label];
+  return { move: label, unexplored: !e.to, blocked: !!e.blocked };
 }
 
 // ---------------------------------------------------------------------
-//  The rules: does this action work, and what changes?
+//  Applying the game master's changes to the world
 // ---------------------------------------------------------------------
 
-function resolve(action) {
-  const r = room();
-  switch (action.type) {
-    case "move": {
-      const dir = DIRECTIONS[action.direction] || action.direction;
-      const to = r.exits[dir];
-      if (!to) return { ok: false, text: "You can't go that way." };
-      if (isLocked(state.room, dir)) return { ok: false, text: r.locked[dir] };
-      state.room = to;
-      if (!state.visited.includes(to)) state.visited.push(to);
-      return { ok: true, moved: true };
-    }
-    case "take": {
-      const id = normalizeId(action.item, WORLD.ITEMS);
-      if (id && state.inventory.includes(id)) return { ok: false, text: `You already have the ${WORLD.ITEMS[id].name}.` };
-      if (!id || !state.items[state.room].includes(id)) return { ok: false, text: "You don't see that here." };
-      state.items[state.room] = state.items[state.room].filter((x) => x !== id);
-      state.inventory.push(id);
-      return { ok: true, took: id, text: `You take the ${WORLD.ITEMS[id].name}.` };
-    }
-    case "use": {
-      const item = normalizeId(action.item, WORLD.ITEMS);
-      const target = normalizeId(action.target, WORLD.TARGETS);
-      if (!item || !state.inventory.includes(item)) return { ok: false, text: "You aren't carrying that." };
-      if (!target || !(r.targets || []).includes(target)) return { ok: false, text: "There's nothing here to use that on." };
-      const p = WORLD.PUZZLES.find((x) => x.item === item && x.target === target && x.room === state.room);
-      if (!p) return { ok: false, text: "That doesn't seem to do anything." };
-      if (state.flags[p.sets]) return { ok: false, text: "You've already done that." };
-      if ((p.needs || []).some((f) => !state.flags[f])) return { ok: false, text: p.notYet || "Not yet." };
-      state.flags[p.sets] = true;
-      if (p.unlock) state.unlocked[p.unlock] = true;
-      if (p.usedUp) state.inventory = state.inventory.filter((x) => x !== item);
-      if (p.wins) state.won = true;
-      return { ok: true, text: p.done, won: !!p.wins };
-    }
-    case "talk": {
-      const id = normalizeId(action.target, WORLD.CHARACTERS);
-      if (!id || !(r.characters || []).includes(id)) return { ok: false, text: "There's nobody like that here." };
-      const c = WORLD.CHARACTERS[id];
-      const n = state.talks[id] || 0;
-      state.talks[id] = n + 1;
-      return { ok: true, text: `${c.name} says: "${c.knows[n % c.knows.length]}"` };
-    }
-    case "inventory":
-      return { ok: true, text: state.inventory.length ? `You are carrying: ${state.inventory.map((i) => WORLD.ITEMS[i].name).join(", ")}.` : "Your pockets are empty." };
-    case "look":
-      return { ok: true, text: describeRoom() };
-    default:
-      return { ok: true, text: "The fog swirls around you. Try something else." };
+function slug(text, taken) {
+  const base = String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "thing";
+  let id = base;
+  let n = 2;
+  while (taken[id]) id = `${base}-${n++}`;
+  return id;
+}
+
+// The AI may give an id or a name; find the matching id in a list.
+function findId(ref, ids, dict) {
+  if (!ref) return null;
+  const want = String(ref).toLowerCase();
+  if (ids.includes(want)) return want;
+  return ids.find((id) => dict[id]?.name?.toLowerCase() === want) ||
+    ids.find((id) => dict[id]?.name?.toLowerCase().includes(want) || want.includes(dict[id]?.name?.toLowerCase())) || null;
+}
+
+function findExit(label, exits) {
+  if (!label) return null;
+  const want = DIRECTIONS[label] || label.replace(/^(go|walk|head|take the|take)\s+/, "");
+  if (exits[want]) return want;
+  return Object.keys(exits).find((l) => l.includes(want) || want.includes(l)) || null;
+}
+
+function addItem(t) {
+  const id = slug(t.name, state.items);
+  state.items[id] = { name: t.name, description: t.description || t.name };
+  return id;
+}
+
+function addCharacter(c) {
+  const id = slug(c.name, state.characters);
+  state.characters[id] = { name: c.name, description: c.description || c.name, personality: c.personality || "", knows: c.knows || [] };
+  return id;
+}
+
+function makeRoom(spec, fromId, viaLabel) {
+  const id = slug(spec.name, state.rooms);
+  const back = (spec.back_label || OPPOSITE[viaLabel] || "back").toLowerCase();
+  const exits = { [back]: { to: fromId, hint: `back to ${state.rooms[fromId].name}`, blocked: null } };
+  for (const e of spec.exits || []) {
+    if (e.label && !exits[e.label]) exits[e.label] = { to: null, hint: e.hint || "", blocked: e.blocked || null };
   }
+  state.rooms[id] = {
+    name: spec.name,
+    description: spec.description || spec.name,
+    scene: { ...(spec.scene || {}), time: spec.scene?.time || state.time },
+    exits,
+    items: (spec.items || []).map(addItem),
+    characters: (spec.characters || []).map(addCharacter),
+  };
+  return id;
+}
+
+function apply(res) {
+  const r = room();
+  const here = state.room;
+  const change = { moved: false, picture: false };
+
+  if (res.room_description) r.description = res.room_description;
+
+  for (const label of res.unblock_exits || []) {
+    const l = findExit(label, r.exits);
+    if (l && r.exits[l].blocked) { r.exits[l].blocked = null; change.picture = true; }
+  }
+  for (const b of res.block_exits || []) {
+    const l = findExit(b.label, r.exits);
+    if (l) r.exits[l].blocked = b.reason;
+  }
+  for (const e of res.add_exits || []) {
+    if (Object.keys(r.exits).length < 9 && !r.exits[e.label]) r.exits[e.label] = { to: null, hint: e.hint || "", blocked: e.blocked || null };
+  }
+
+  for (const ref of res.take || []) {
+    const id = findId(ref, r.items, state.items);
+    if (id) { r.items = r.items.filter((x) => x !== id); state.inventory.push(id); change.picture = true; }
+  }
+  for (const ref of res.drop || []) {
+    const id = findId(ref, state.inventory, state.items);
+    if (id) { state.inventory = state.inventory.filter((x) => x !== id); r.items.push(id); change.picture = true; }
+  }
+  for (const ref of res.remove_items || []) {
+    const inv = findId(ref, state.inventory, state.items);
+    if (inv) state.inventory = state.inventory.filter((x) => x !== inv);
+    else {
+      const id = findId(ref, r.items, state.items);
+      if (id) { r.items = r.items.filter((x) => x !== id); change.picture = true; }
+    }
+  }
+  for (const t of res.new_items || []) {
+    const id = addItem(t);
+    if (t.where === "here") { r.items.push(id); change.picture = true; } else state.inventory.push(id);
+  }
+
+  for (const c of res.new_characters || []) { r.characters.push(addCharacter(c)); change.picture = true; }
+  for (const ref of res.remove_characters || []) {
+    const id = findId(ref, r.characters, state.characters);
+    if (id) { r.characters = r.characters.filter((x) => x !== id); change.picture = true; }
+  }
+
+  for (const fact of res.new_facts || []) if (!state.facts.includes(fact)) state.facts.push(fact);
+  if (state.facts.length > 80) state.facts = state.facts.slice(-80);
+  for (const [k, v] of Object.entries(res.set_flags || {})) { state.flags[k] = v; change.picture = true; }
+  if (res.time && res.time !== state.time) { state.time = res.time; change.picture = true; }
+  if (res.goal) state.goal = res.goal;
+
+  // The lighthouse door picture follows its exit.
+  if (state.rooms.cliff && !state.rooms.cliff.exits.north?.blocked) state.flags.doorOpen = true;
+
+  if (res.move) {
+    let label = findExit(res.move, r.exits);
+    if (!label && res.new_room) {
+      label = res.move;
+      r.exits[label] = { to: null, hint: res.new_room.name, blocked: null };
+    }
+    if (label) {
+      const exit = r.exits[label];
+      exit.blocked = null;
+      if (!exit.to) {
+        const spec = res.new_room || { name: label.replace(/^\w/, (c) => c.toUpperCase()), description: exit.hint || "A quiet, foggy place.", scene: { setting: "meadow", weather: "fog" } };
+        exit.to = makeRoom(spec, here, label);
+      }
+      state.room = exit.to;
+      if (!state.visited.includes(exit.to)) state.visited.push(exit.to);
+      else state.visited = [...state.visited.filter((v) => v !== exit.to), exit.to];
+      change.moved = true;
+    }
+  }
+  return change;
+}
+
+// ---------------------------------------------------------------------
+//  When the AI can't be reached: simple moves and pick-ups only
+// ---------------------------------------------------------------------
+
+function offlineTurn(input) {
+  const text = input.toLowerCase().trim().replace(/^(go|walk|head|run)\s+/, "");
+  const r = room();
+  const label = findExit(text, r.exits);
+  if (label) {
+    const e = r.exits[label];
+    if (e.blocked) return { narration: e.blocked };
+    if (!e.to) return { narration: "The fog is too thick to find your way there right now. Try again in a little while." };
+    return { narration: state.rooms[e.to].description, move: label };
+  }
+  const take = text.match(/^(take|get|grab|pick up)\s+(.+)/);
+  if (take) {
+    const id = findId(take[2].replace(/^the\s+/, ""), r.items, state.items);
+    if (id) return { narration: `You take the ${state.items[id].name}.`, take: [id] };
+    return { narration: "You don't see that here." };
+  }
+  if (["i", "inventory"].includes(text)) {
+    return { narration: state.inventory.length ? `You are carrying: ${state.inventory.map((i) => state.items[i].name).join(", ")}.` : "Your pockets are empty." };
+  }
+  if (["l", "look", "look around"].includes(text)) return { narration: describeRoom() };
+  return { narration: "The storyteller is resting for a moment, so only simple things work: walking along known paths and picking things up." };
 }
 
 function describeRoom() {
   const r = room();
-  const here = state.items[state.room].map((i) => WORLD.ITEMS[i].description);
+  const here = r.items.map((i) => state.items[i].description);
   return [r.description, ...here].join(" ");
 }
 
 function fallbackSuggestions() {
   const r = room();
   const s = [];
-  for (const id of state.items[state.room]) s.push(`take the ${WORLD.ITEMS[id].words[0]}`);
-  for (const id of r.characters || []) s.push(`talk to ${WORLD.CHARACTERS[id].name.split(" ").pop()}`);
-  for (const t of r.targets || []) {
-    const p = WORLD.PUZZLES.find((x) => x.target === t && x.room === state.room && state.inventory.includes(x.item) && !state.flags[x.sets]);
-    if (p) s.push(`use ${WORLD.ITEMS[p.item].words[0]} on ${t}`);
-  }
-  for (const dir of Object.keys(r.exits)) s.push(`go ${dir}`);
+  for (const id of r.items) s.push(`take the ${state.items[id].name.split(" ").pop()}`);
+  for (const id of r.characters) s.push(`talk to ${state.characters[id].name.split(" ").pop()}`);
+  for (const label of Object.keys(r.exits)) s.push(`go ${label}`);
   return s.slice(0, 3);
-}
-
-// ---------------------------------------------------------------------
-//  Talking to the story writer (the Cloudflare Worker)
-// ---------------------------------------------------------------------
-
-async function askAI(input, forced) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
-  try {
-    const res = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input, scene: sceneForAI(), history: state.log.slice(-6).map((l) => l.text), forced_action: forced }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`status ${res.status}`);
-    const data = await res.json();
-    if (!data || !data.action) throw new Error("empty");
-    setOnline(true);
-    return data;
-  } catch (err) {
-    setOnline(false);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // ---------------------------------------------------------------------
@@ -234,38 +357,32 @@ async function askAI(input, forced) {
 
 async function turn(input) {
   input = input.trim().slice(0, 200);
-  if (!input || busy || state.won) return;
+  if (!input || busy) return;
   busy = true;
   addLine("you", input);
   setThinking(true);
 
-  const forced = localParse(input);
-  const ai = await askAI(input, forced);
-  const action = forced || ai?.action || { type: "none" };
+  const res = (await askAI(input)) || offlineTurn(input);
   const before = state.room;
-  const result = resolve(action);
-
-  let text;
-  if (!result.ok) text = result.text;
-  else if (ai?.narration) text = ai.narration;
-  else if (result.moved) text = describeRoom();
-  else text = result.text;
+  const change = apply(res);
+  state.turns++;
 
   setThinking(false);
-  if (state.room !== before) {
-    addLine("place", room().name);
-    showScene();
-  } else if (result.ok && ["take", "use"].includes(action.type)) {
-    showScene();
-  }
-  addLine("story", text);
-  setSuggestions(result.ok && ai?.suggestions?.length ? ai.suggestions : fallbackSuggestions());
+  if (state.room !== before) addLine("place", room().name);
+  if (change.moved || change.picture) showScene();
+  addLine("story", res.narration || describeRoom());
+  setSuggestions(res.suggestions?.length ? res.suggestions : fallbackSuggestions());
   renderPanels();
-  save();
+  saveGame();
   busy = false;
 
-  if (state.won) setTimeout(showEnding, 1800);
-  else $("#command").focus({ preventScroll: true });
+  if (res.chapter_complete && !state.chapters.includes(res.chapter_complete)) {
+    state.chapters.push(res.chapter_complete);
+    saveGame();
+    setTimeout(() => showChapter(res.chapter_complete, res.narration), 1600);
+  } else {
+    $("#command").focus({ preventScroll: true });
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -274,6 +391,7 @@ async function turn(input) {
 
 function addLine(kind, text, { store = true } = {}) {
   if (store) state.log.push({ kind, text });
+  if (state.log.length > 400) state.log = state.log.slice(-400);
   const el = document.createElement("p");
   el.className = `line line-${kind}`;
   el.textContent = text;
@@ -300,7 +418,6 @@ function setThinking(on) {
 }
 
 function setOnline(on) {
-  aiOnline = on;
   $("#status").hidden = on;
 }
 
@@ -308,7 +425,7 @@ function showScene() {
   const stage = $("#scene");
   const next = document.createElement("div");
   next.className = "scene-layer";
-  next.innerHTML = Scenes.render(room().scene, state);
+  next.innerHTML = Scenes.render(room(), state.room, state);
   stage.insertBefore(next, stage.querySelector(".scene-caption"));
   requestAnimationFrame(() => requestAnimationFrame(() => next.classList.add("in")));
   const old = [...stage.querySelectorAll(".scene-layer")].slice(0, -1);
@@ -317,23 +434,26 @@ function showScene() {
 }
 
 const ICONS = {
-  matches: `<svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V5.5M7 5.5a1.6 1.6 0 1 1 0 .01" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M6 13h12" stroke="currentColor" stroke-width="1.2" opacity=".6"/></svg>`,
+  matches: `<svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V5.5M7 5.5a1.6 1.6 0 1 1 0 .01" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`,
   key: `<svg viewBox="0 0 24 24"><circle cx="7" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 12h10M17 12v3M20 12v2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  oil: `<svg viewBox="0 0 24 24"><path d="M5 9h11v11H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 9V6h5v3M16 12l4-3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M8 14c0 1.5 1 2.5 2.5 2.5S13 15.5 13 14l-2.5-3z" fill="currentColor" opacity=".7"/></svg>`,
+  oil: `<svg viewBox="0 0 24 24"><path d="M5 9h11v11H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 9V6h5v3M16 12l4-3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`,
+  any: `<svg viewBox="0 0 24 24"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
 };
-const ARROWS = { north: "↑", south: "↓", east: "→", west: "←" };
 
 function renderPanels() {
   const r = room();
+  $("#goal").textContent = state.goal;
+
   const exits = $("#exits");
   exits.innerHTML = "";
-  for (const [dir, to] of Object.entries(r.exits)) {
+  for (const [label, e] of Object.entries(r.exits)) {
     const b = document.createElement("button");
     b.className = "chip exit";
-    const locked = isLocked(state.room, dir);
-    const known = state.visited.includes(to);
-    b.innerHTML = `<span class="arrow">${ARROWS[dir]}</span><span>${known ? WORLD.ROOMS[to].name : dir[0].toUpperCase() + dir.slice(1)}</span>${locked ? '<span class="lock" aria-label="locked">🔒</span>' : ""}`;
-    b.onclick = () => turn(`go ${dir}`);
+    const known = e.to && state.visited.includes(e.to);
+    const name = known ? state.rooms[e.to].name : label.replace(/^\w/, (c) => c.toUpperCase());
+    b.title = e.blocked || e.hint || "";
+    b.innerHTML = `<span class="arrow">${ARROWS[label] || "•"}</span><span>${escapeHtml(name)}</span>${e.blocked ? '<span class="lock" aria-label="blocked">🔒</span>' : !e.to ? '<span class="unknown" aria-label="unexplored">?</span>' : ""}`;
+    b.onclick = () => turn(`go ${label}`);
     exits.appendChild(b);
   }
 
@@ -341,18 +461,23 @@ function renderPanels() {
   inv.innerHTML = "";
   if (!state.inventory.length) inv.innerHTML = `<span class="empty">Nothing yet</span>`;
   for (const id of state.inventory) {
+    const it = state.items[id];
     const b = document.createElement("button");
     b.className = "chip item";
-    b.title = WORLD.ITEMS[id].description;
-    b.innerHTML = `${ICONS[id] || ""}<span>${WORLD.ITEMS[id].name}</span>`;
+    b.title = it.description;
+    b.innerHTML = `${ICONS[id] || ICONS.any}<span>${escapeHtml(it.name)}</span>`;
     b.onclick = () => {
-      const t = (r.targets || [])[0];
       const cmd = $("#command");
-      cmd.value = t ? `use ${WORLD.ITEMS[id].words[0]} on ${t}` : `look at ${WORLD.ITEMS[id].words[0]}`;
+      cmd.value = `use the ${it.name} `;
       cmd.focus();
     };
     inv.appendChild(b);
   }
+  $("#player-name").textContent = player;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 function setSuggestions(list) {
@@ -367,23 +492,33 @@ function setSuggestions(list) {
   }
 }
 
-function showEnding() {
-  $("#ending-scene").innerHTML = Scenes.render("cliff", state);
-  $("#ending-text").textContent = WORLD.ending;
-  $("#ending").hidden = false;
-  requestAnimationFrame(() => $("#ending").classList.add("in"));
+function showChapter(title, text) {
+  const picRoom = state.flags.lampLit && state.rooms.cliff ? state.rooms.cliff : room();
+  const picId = state.flags.lampLit && state.rooms.cliff ? "cliff" : state.room;
+  $("#chapter-scene").innerHTML = Scenes.render(picRoom, picId, state);
+  $("#chapter-title").textContent = title;
+  $("#chapter-text").textContent = text || "";
+  $("#chapter-goal").textContent = state.goal;
+  $("#chapter").hidden = false;
+  requestAnimationFrame(() => $("#chapter").classList.add("in"));
 }
 
-function startGame(fresh) {
-  state = (!fresh && load()) || newState();
+function hideOverlay(el) {
+  el.classList.remove("in");
+  setTimeout(() => (el.hidden = true), 600);
+}
+
+// ---------------------------------------------------------------------
+//  Starting, continuing, switching players
+// ---------------------------------------------------------------------
+
+function play(s) {
+  state = s;
   $("#log").innerHTML = "";
-  $("#title").classList.remove("in");
-  setTimeout(() => ($("#title").hidden = true), 600);
-  $("#ending").hidden = true;
-  $("#ending").classList.remove("in");
+  hideOverlay($("#title"));
   showScene();
   if (state.log.length) {
-    for (const l of state.log) addLine(l.kind, l.text, { store: false });
+    for (const l of state.log.slice(-60)) addLine(l.kind, l.text, { store: false });
   } else {
     addLine("story", WORLD.intro);
     addLine("place", room().name);
@@ -391,32 +526,61 @@ function startGame(fresh) {
   }
   renderPanels();
   setSuggestions(fallbackSuggestions());
-  save();
+  saveGame();
   $("#command").focus({ preventScroll: true });
 }
 
+async function signIn(e) {
+  e.preventDefault();
+  const name = cleanName($("#name").value);
+  if (name.length < 2) {
+    $("#name-help").textContent = "Pick a name of at least 2 letters (a to z, numbers).";
+    return;
+  }
+  player = name;
+  try { localStorage.setItem("fogwick-player", name); } catch {}
+  $("#signin-go").disabled = true;
+  $("#name-help").textContent = "Looking for your story…";
+  const saved = await loadGame(name);
+  $("#signin-go").disabled = false;
+  if (saved) {
+    $("#signin").hidden = true;
+    $("#resume").hidden = false;
+    $("#resume-who").textContent = name;
+    $("#resume-where").textContent = `${saved.rooms[saved.room].name} · ${Object.keys(saved.rooms).length} places discovered`;
+    $("#resume-go").onclick = () => play(saved);
+    $("#resume-new").onclick = () => play(newState(name));
+  } else {
+    play(newState(name));
+  }
+}
+
 function init() {
-  state = newState();
+  // A picture behind the title screen.
+  state = newState("guest");
   showScene();
-  $("#begin").onclick = () => startGame(false);
-  $("#again").onclick = () => startGame(true);
-  $("#restart").onclick = () => { if (confirmRestart()) startGame(true); };
+  let last = "";
+  try { last = localStorage.getItem("fogwick-player") || ""; } catch {}
+  $("#name").value = last;
+  $("#signin").onsubmit = signIn;
+  $("#resume-back").onclick = () => { $("#resume").hidden = true; $("#signin").hidden = false; $("#name-help").textContent = ""; };
+  $("#keep-going").onclick = () => { hideOverlay($("#chapter")); $("#command").focus(); };
+  $("#switch").onclick = () => location.reload();
+  $("#restart").onclick = () => { if (confirmRestart()) play(newState(player)); };
   $("#form").onsubmit = (e) => {
     e.preventDefault();
     const v = $("#command").value;
     $("#command").value = "";
     turn(v);
   };
-  const saved = load();
-  if (saved && saved.log.length && !saved.won) $("#begin").textContent = "Continue";
 }
 
 function confirmRestart() {
   const b = $("#restart");
   if (b.dataset.armed) return true;
   b.dataset.armed = "1";
-  b.textContent = "Sure? Click again";
-  setTimeout(() => { delete b.dataset.armed; b.textContent = "Restart"; }, 2500);
+  b.textContent = "Erase this world? Click again";
+  setTimeout(() => { delete b.dataset.armed; b.textContent = "New story"; }, 2500);
   return false;
 }
 

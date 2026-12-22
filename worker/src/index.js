@@ -53,6 +53,15 @@ Each turn you get the WORLD STATE as JSON and what the player typed. You decide 
   "chapter_complete": "short title when the player finishes a big goal, otherwise null"
 }
 
+MOST IMPORTANT: the story and the changes must match. The game only knows what you put in the keys.
+- If the narration says the player goes somewhere, set "move". If that exit leads to "unexplored", also give "new_room". The narration then describes arriving in the new room.
+- If the narration says the player picks something up, put its id in "take" (or, if it is new, in "new_items" with "where": "inventory").
+- If the narration mentions a new object the player could pick up later, add it to "new_items" with "where": "here".
+- If a door opens or a path clears, put it in "unblock_exits". If a new path appears, put it in "add_exits".
+
+Example. The player at the jetty types "walk along the shore" and the exit "along the shore" leads to "unexplored". A good answer:
+{"narration": "You follow the pebbly beach east. The fog thins around a cove where an old shipwreck lies on its side, ribs black against the water. Something glints in the sand.", "move": "along the shore", "new_room": {"name": "Wreck Cove", "description": "A quiet cove with the black ribs of an old shipwreck half buried in the sand.", "back_label": "back along the shore", "scene": {"setting": "coast", "time": "night", "weather": "fog", "light": "none", "props": ["boat", "rocks"]}, "exits": [{"label": "into the wreck", "hint": "a dark gap between the ship's ribs"}], "items": [{"name": "brass compass", "description": "A brass compass, its needle still trembling."}]}, "suggestions": ["take the compass", "go into the wreck", "go back along the shore"]}
+
 How to be a good game master:
 - Stay consistent. Never contradict "facts", the descriptions of places, or what the player carries. Things only exist if they are in the state or you create them now.
 - Rules are yours, but be fair and logical: a locked or blocked exit needs a sensible action to open (often an item or a clue). Reward clever ideas. If something is impossible, say so kindly in the story and change nothing.
@@ -72,7 +81,7 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Vary": "Origin",
     };
@@ -82,7 +91,6 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
     if (url.pathname === "/health") return reply({ ok: true });
-    if (request.method !== "POST" || url.pathname !== "/turn") return reply({ error: "not found" }, 404);
 
     // Keep the free quota safe: limit requests per visitor.
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -91,6 +99,25 @@ export default {
       if (!success) return reply({ error: "slow down" }, 429);
     }
 
+    // Saved games: GET or PUT /save/<name>. No passwords, just a name.
+    const save = url.pathname.match(/^\/save\/([a-z0-9][a-z0-9_-]{1,19})$/);
+    if (save) {
+      const key = `save:${save[1]}`;
+      if (request.method === "GET") {
+        const data = await env.SAVES.get(key);
+        return data ? new Response(data, { headers: { ...cors, "Content-Type": "application/json" } }) : reply({ error: "no save" }, 404);
+      }
+      if (request.method === "PUT") {
+        const data = await request.text();
+        if (data.length > 400000) return reply({ error: "save too big" }, 413);
+        try { JSON.parse(data); } catch { return reply({ error: "bad json" }, 400); }
+        await env.SAVES.put(key, data);
+        return reply({ ok: true });
+      }
+    }
+
+    if (request.method !== "POST" || url.pathname !== "/turn") return reply({ error: "not found" }, 404);
+
     const text = await request.text();
     if (text.length > 24000) return reply({ error: "too big" }, 413);
     let body;
@@ -98,25 +125,33 @@ export default {
 
     const input = String(body.input || "").slice(0, 200);
     const world = body.world && typeof body.world === "object" ? body.world : {};
-    const user = JSON.stringify({ world, player_typed: input });
+    // The game recognises simple moves itself and tells us, so a move
+    // into an unexplored exit always gets a new room.
+    const intent = body.intent && typeof body.intent === "object" && typeof body.intent.move === "string" ? body.intent : null;
+    const messages = [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: JSON.stringify({ world, player_typed: input, player_wants_to_use_exit: intent?.move || null }) },
+    ];
 
-    let raw;
+    const ask = async () => {
+      const out = await env.AI.run(env.MODEL, { messages, max_tokens: 900, temperature: 0.7, response_format: { type: "json_object" } });
+      return out.response;
+    };
+
+    let result;
     try {
-      const out = await env.AI.run(env.MODEL, {
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: user },
-        ],
-        max_tokens: 900,
-        temperature: 0.8,
-        response_format: { type: "json_object" },
-      });
-      raw = out.response;
+      result = cleanUp(await ask());
+      const mustCreate = intent && intent.unexplored && !intent.blocked;
+      if (result && mustCreate && (!result.new_room || !result.move)) {
+        messages.push({ role: "assistant", content: JSON.stringify(result) });
+        messages.push({ role: "user", content: `The player goes through the exit "${intent.move}", which leads to an unexplored place. Reply again with the full JSON, with "move": "${intent.move}" and a complete "new_room", and narration that describes arriving there.` });
+        result = cleanUp(await ask()) || result;
+      }
+      if (result && intent && !intent.blocked && !result.move) result.move = intent.move;
     } catch (err) {
       return reply({ error: "ai unavailable", detail: String(err).slice(0, 200) }, 503);
     }
 
-    const result = cleanUp(raw);
     if (!result) return reply({ error: "ai gave no answer" }, 502);
     return reply(result);
   },

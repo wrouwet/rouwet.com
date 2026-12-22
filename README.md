@@ -1,7 +1,7 @@
 # Star Catcher
 
 A small browser game: catch the falling stars, dodge the rocks.
-Play it at **https://rouwet.com**.
+Play it at **https://wrouwet.github.io/rouwet.com/** (soon at rouwet.com).
 
 Made by Armin and Wim Rouwet. It's plain HTML and JavaScript: no installs, no build step.
 
@@ -26,7 +26,6 @@ Made by Armin and Wim Rouwet. It's plain HTML and JavaScript: no installs, no bu
 | `index.html` | The web page |
 | `style.css` | How the page looks around the game |
 | `game.js` | The whole game |
-| `CNAME` | Tells GitHub Pages to serve this site at rouwet.com |
 
 Every change pushed to `main` is live on rouwet.com about a minute later.
 See [CONTRIBUTING.md](CONTRIBUTING.md) to help out.

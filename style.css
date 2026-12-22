@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #0b1026;
+  color: #cfd6ff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  gap: 8px;
+}
+
+/* The canvas is always 480x640 inside; CSS scales it to fit the screen. */
+canvas {
+  display: block;
+  width: min(480px, 100%, calc((100vh - 110px) * 0.75));
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  box-shadow: 0 0 40px rgba(120, 140, 255, 0.25);
+  touch-action: none;
+}
+
+.help, .credits {
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  opacity: 0.8;
+}
+
+kbd {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid #4a5590;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+a { color: #ffd54a; }

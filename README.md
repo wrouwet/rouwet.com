@@ -3,6 +3,9 @@
 A small browser game: catch the falling stars, dodge the rocks.
 Play it at **https://rouwet.com**.
 
+Also here: **[The Last Light of Fogwick](https://rouwet.com/adventure/)**, a text
+adventure whose story is written live by an AI (code in `adventure/` and `worker/`).
+
 Made by Armin and Wim Rouwet. It's plain HTML and JavaScript: no installs, no build step.
 
 ## Run it on your own computer
@@ -26,6 +29,8 @@ Made by Armin and Wim Rouwet. It's plain HTML and JavaScript: no installs, no bu
 | `index.html` | The web page |
 | `style.css` | How the page looks around the game |
 | `game.js` | The whole game |
+| `adventure/` | The adventure game (world, pictures, engine) |
+| `worker/` | Cloudflare Worker that asks the AI to write the adventure's story |
 | `AGENTS.md` | Guide for AI assistants: where to edit, rules |
 | `CNAME` | Tells GitHub Pages to serve this site at rouwet.com |
 

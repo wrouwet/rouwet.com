@@ -6,14 +6,19 @@ read it too.
 
 ## What this is
 
-**Star Catcher**, a small browser game made by Armin and Wim Rouwet.
-A robot catches falling stars and dodges rocks. Levels get faster.
+Two browser games made by Armin and Wim Rouwet:
+
+- **Star Catcher** (the main page, `index.html` + `game.js`): a robot catches
+  falling stars and dodges rocks. Levels get faster.
+- **The Last Light of Fogwick** (`adventure/`): a text adventure on a foggy
+  island. An AI writes the story; our code keeps the rules. See
+  "The adventure" below.
 
 - Repo: https://github.com/wrouwet/rouwet.com
-- Live game: https://rouwet.com
+- Live games: https://rouwet.com and https://rouwet.com/adventure/
 - This guide online: https://rouwet.com/AGENTS.html
 
-## Where to edit
+## Where to edit Star Catcher
 
 **Almost every change happens in `game.js`.** It is one file, in this order:
 
@@ -33,6 +38,38 @@ Other files:
 - `index.html`: the web page around the game (title, help text, credits).
 - `style.css`: page colors and layout around the canvas.
 - `README.md`, `CONTRIBUTING.md`: for people visiting the repo.
+
+## The adventure (`adventure/`)
+
+| File | What it holds | Edit it to... |
+|---|---|---|
+| `adventure/world.js` | Every room, item, character and puzzle, as plain data | add rooms, items, characters, puzzles, change texts |
+| `adventure/scenes.js` | One SVG drawing function per room (1600 x 900 canvas) | draw a picture for a new room, change the art |
+| `adventure/adventure.js` | The engine: rules, the simple command parser, talking to the AI | new kinds of actions, game logic |
+| `adventure/adventure.css`, `index.html` | Layout and look | change the design |
+| `worker/` | The Cloudflare Worker that asks the AI to write the story | the AI's instructions (system prompt), model choice |
+
+How it works: each turn the game sends the current scene (from `world.js`)
+and what the player typed to `https://api.rouwet.com/turn`. The worker asks
+the AI for one action (move/take/use/talk/look) plus a few sentences of story.
+`adventure.js` then checks the action against the rules (locked doors, what
+you carry) and only shows the AI's story if the action is allowed. If the AI
+is unreachable, the game still works with the texts in `world.js`.
+
+Adding a room: add it to `WORLD.ROOMS` with `scene`, `description`, `exits`
+and `items`, add an exit back from a neighbouring room, and add a drawing
+function with the same name to `SCENES` in `scenes.js`.
+
+Rules for the adventure:
+- **Never put an API key or password in the repo.** The repo is public.
+  The worker uses Cloudflare's built-in AI, which needs no key.
+- Keep game rules in `adventure.js` / `world.js`, not in the AI prompt: the AI
+  only writes text and suggests an action.
+- Keep the story kind and family-friendly (the worker's system prompt says so too).
+- Keep the drawings in the same style: layered silhouettes, the night-blue
+  palette, warm amber light. No emoji or clip art in the scenes.
+- Only Wim deploys the worker (`cd worker && npx wrangler deploy`); pushing the
+  repo does not change it.
 
 ## Rules for changes
 

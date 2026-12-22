@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Last Light of Fogwick</title>
+  <meta name="description" content="A small text adventure on a foggy island, with a story written live by an AI. Relight the lighthouse and guide the Marigold home.">
+  <meta name="theme-color" content="#0a1020">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕯️</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&display=swap">
+  <link rel="stylesheet" href="adventure.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="home" href="../">← rouwet.com</a>
+    <span class="brand">The Last Light of Fogwick</span>
+    <button id="restart" class="ghost" type="button">Restart</button>
+  </header>
+
+  <main class="layout">
+    <section class="visual" aria-label="Scene">
+      <div id="scene" class="scene">
+        <div class="scene-caption"><span id="place-name"></span></div>
+      </div>
+
+      <div class="panels">
+        <div class="panel">
+          <h2>Paths</h2>
+          <div id="exits" class="chips"></div>
+        </div>
+        <div class="panel">
+          <h2>Carrying</h2>
+          <div id="inventory" class="chips"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="text" aria-label="Story">
+      <div id="story" class="story">
+        <div id="log" aria-live="polite"></div>
+        <div id="thinking" class="thinking" hidden><span></span><span></span><span></span></div>
+      </div>
+
+      <div class="controls">
+        <div id="suggestions" class="suggestions"></div>
+        <form id="form" class="command" autocomplete="off">
+          <input id="command" type="text" maxlength="200" placeholder="What do you do?" aria-label="What do you do?" enterkeyhint="send">
+          <button id="send" type="submit" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <p id="status" class="status" hidden>The storyteller is resting, so the island tells its own simple story for now.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="title" class="overlay in">
+    <div class="card">
+      <p class="eyebrow">A small adventure</p>
+      <h1>The Last Light<br>of Fogwick</h1>
+      <p class="lede">Fog is rolling in. The lighthouse is dark, and the fishing boat <em>Marigold</em> is still out at sea. Type what you want to do, in your own words.</p>
+      <button id="begin" class="primary" type="button">Begin</button>
+      <p class="fine">The story is written live by an AI. Made by Armin and Wim Rouwet.</p>
+    </div>
+  </div>
+
+  <div id="ending" class="overlay" hidden>
+    <div class="card card-wide">
+      <div id="ending-scene" class="ending-scene"></div>
+      <p class="eyebrow">The end</p>
+      <h1>The Marigold<br>is home</h1>
+      <p id="ending-text" class="lede"></p>
+      <button id="again" class="primary" type="button">Play again</button>
+    </div>
+  </div>
+
+  <script src="world.js"></script>
+  <script src="scenes.js"></script>
+  <script src="adventure.js"></script>
+</body>
+</html>

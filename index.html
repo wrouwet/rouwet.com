@@ -2,29 +2,110 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Star Catcher</title>
-  <meta name="description" content="Catch the stars, dodge the rocks. A small browser game anyone can help build.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
-  <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Last Light of Fogwick</title>
+  <meta name="description" content="A small text adventure on a foggy island, with a story written live by an AI. Relight the lighthouse and guide the Marigold home.">
+  <meta name="theme-color" content="#0a1020">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕯️</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&display=swap">
+  <link rel="stylesheet" href="adventure/adventure.css">
 </head>
 <body>
-  <main>
-    <canvas id="game" width="480" height="640"></canvas>
-    <p class="help">
-      Move with <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> · on a phone, touch the left or right side ·
-      <kbd>P</kbd> pauses
-    </p>
-    <p class="credits new">
-      New: <a href="adventure/">The Last Light of Fogwick</a>, an adventure written live by an AI
-    </p>
-    <p class="credits">
-      Made by Armin and Wim Rouwet ·
-      want to help make this game? It's open source:
-      <a href="https://github.com/wrouwet/rouwet.com">github.com/wrouwet/rouwet.com</a>
-      · <a href="AGENTS.html">how to edit it</a>
-    </p>
+  <header class="topbar">
+    <a class="home" href="star-catcher/">Play Star Catcher</a>
+    <span class="brand">The Last Light of Fogwick</span>
+    <div class="who">
+      <span class="who-name">Playing as <strong id="player-name"></strong></span>
+      <button id="switch" class="ghost" type="button">Switch player</button>
+      <button id="restart" class="ghost" type="button">New story</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="visual" aria-label="Scene">
+      <div id="scene" class="scene">
+        <div class="scene-caption"><span id="place-name"></span></div>
+      </div>
+
+      <div class="panels">
+        <div class="panel panel-goal">
+          <h2>Goal</h2>
+          <p id="goal" class="goal"></p>
+        </div>
+        <div class="panel">
+          <h2>Paths</h2>
+          <div id="exits" class="chips"></div>
+        </div>
+        <div class="panel">
+          <h2>Carrying</h2>
+          <div id="inventory" class="chips"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="text" aria-label="Story">
+      <div id="story" class="story">
+        <div id="log" aria-live="polite"></div>
+        <div id="thinking" class="thinking" hidden><span></span><span></span><span></span></div>
+      </div>
+
+      <div class="controls">
+        <div id="suggestions" class="suggestions"></div>
+        <form id="form" class="command" autocomplete="off">
+          <input id="command" type="text" maxlength="200" placeholder="What do you do?" aria-label="What do you do?" enterkeyhint="send">
+          <button id="send" type="submit" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <p id="status" class="status" hidden>The storyteller is resting, so the island tells its own simple story for now.</p>
+      </div>
+    </section>
   </main>
-  <script src="game.js"></script>
+
+  <div id="title" class="overlay in">
+    <div class="card">
+      <p class="eyebrow">A never-ending adventure</p>
+      <h1>The Last Light<br>of Fogwick</h1>
+      <p class="lede">Fog is rolling in. The lighthouse is dark, and the fishing boat <em>Marigold</em> is still out at sea. Type what you want to do, in your own words. The world grows wherever you go.</p>
+
+      <form id="signin" class="signin" autocomplete="off">
+        <label for="name">Your name</label>
+        <div class="signin-row">
+          <input id="name" type="text" maxlength="20" placeholder="armin" autocapitalize="none" spellcheck="false">
+          <button id="signin-go" class="primary" type="submit">Play</button>
+        </div>
+        <p id="name-help" class="fine">Your story is saved under this name, so you can continue later on any device.</p>
+      </form>
+
+      <div id="resume" class="resume" hidden>
+        <p class="lede">Welcome back, <strong id="resume-who"></strong>.<br><span id="resume-where" class="fine"></span></p>
+        <div class="resume-row">
+          <button id="resume-go" class="primary" type="button">Continue your story</button>
+          <button id="resume-new" class="ghost" type="button">Start a new one</button>
+        </div>
+        <button id="resume-back" class="link" type="button">Not you?</button>
+      </div>
+
+      <p class="fine">The story is made up live by an AI. Made by Armin and Wim Rouwet.</p>
+    </div>
+  </div>
+
+  <div id="chapter" class="overlay" hidden>
+    <div class="card card-wide">
+      <div id="chapter-scene" class="ending-scene"></div>
+      <p class="eyebrow">Chapter complete</p>
+      <h1 id="chapter-title"></h1>
+      <p id="chapter-text" class="lede"></p>
+      <p class="next-goal">Next: <span id="chapter-goal"></span></p>
+      <button id="keep-going" class="primary" type="button">Keep exploring</button>
+    </div>
+  </div>
+
+  <script src="adventure/world.js"></script>
+  <script src="adventure/scenes.js"></script>
+  <script src="adventure/composer.js"></script>
+  <script src="adventure/adventure.js"></script>
 </body>
 </html>

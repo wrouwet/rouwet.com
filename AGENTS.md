@@ -8,19 +8,19 @@ read it too.
 
 Two browser games made by Armin and Wim Rouwet:
 
-- **Star Catcher** (the main page, `index.html` + `game.js`): a robot catches
-  falling stars and dodges rocks. Levels get faster.
-- **The Last Light of Fogwick** (`adventure/`): a text adventure on a foggy
-  island. An AI writes the story; our code keeps the rules. See
-  "The adventure" below.
+- **The Last Light of Fogwick** (the main page: `index.html` + `adventure/`):
+  a text adventure on a foggy island. An AI writes the story; our code keeps
+  the rules. See "The adventure" below.
+- **Star Catcher** (`star-catcher/`): a robot catches falling stars and dodges
+  rocks. Levels get faster.
 
 - Repo: https://github.com/wrouwet/rouwet.com
-- Live games: https://rouwet.com and https://rouwet.com/adventure/
+- Live games: https://rouwet.com (adventure) and https://rouwet.com/star-catcher/
 - This guide online: https://rouwet.com/AGENTS.html
 
 ## Where to edit Star Catcher
 
-**Almost every change happens in `game.js`.** It is one file, in this order:
+**Almost every change happens in `star-catcher/game.js`.** It is one file, in this order:
 
 | Section in `game.js` | What it does | Edit it to... |
 |---|---|---|
@@ -35,11 +35,11 @@ Two browser games made by Armin and Wim Rouwet:
 
 Other files:
 
-- `index.html`: the web page around the game (title, help text, credits).
-- `style.css`: page colors and layout around the canvas.
+- `star-catcher/index.html`: the web page around the game (title, help text, credits).
+- `star-catcher/style.css`: page colors and layout around the canvas.
 - `README.md`, `CONTRIBUTING.md`: for people visiting the repo.
 
-## The adventure (`adventure/`)
+## The adventure (`index.html` + `adventure/`)
 
 An AI game master runs this game: it decides what happens, writes the story,
 and can create new places, items, characters and goals as the player
@@ -52,7 +52,7 @@ memory and saves it under the player's name.
 | `adventure/scenes.js` | Hand-drawn SVG pictures for the starting rooms (1600 x 900) | change those pictures |
 | `adventure/composer.js` | Draws pictures for places the AI invents, from a scene description (setting, time, weather, light, props) | add a new setting or prop |
 | `adventure/adventure.js` | The engine: world memory, applying the AI's changes, saving, offline mode | game logic, new kinds of changes |
-| `adventure/adventure.css`, `index.html` | Layout and look | change the design |
+| `adventure/adventure.css`, `index.html` (in the top folder) | Layout and look | change the design |
 | `worker/src/index.js` | Cloudflare Worker: the game master's instructions (system prompt), the list of settings/props, saving by name | how the AI behaves |
 
 How a turn works: the browser sends what the player typed plus the world
@@ -83,12 +83,12 @@ Rules for the adventure:
 ## Rules for changes
 
 1. **Plain HTML, CSS and JavaScript only.** No npm, no build step, no frameworks,
-   no TypeScript. Opening `index.html` in a browser must run the game.
+   no TypeScript. Opening the game's `index.html` in a browser must run it.
 2. **Keep it easy to read for a beginner.** Short functions, simple names,
    a short comment on anything tricky. Keep tunable numbers in `SETTINGS`.
-3. **The game area is 480 x 640** canvas pixels. CSS scales it to the screen.
+3. **Star Catcher's game area is 480 x 640** canvas pixels. CSS scales it to the screen.
    Keep touch controls working: it's played on phones too.
-4. **Test before committing:** open `index.html`, play a round, and check the
+4. **Test before committing:** open the game's `index.html`, play a round, and check the
    browser console (F12) for errors.
 5. **Pushing to `main` publishes the game** via GitHub Pages about a minute
    later. Don't push something that is broken.

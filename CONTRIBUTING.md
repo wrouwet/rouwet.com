@@ -9,7 +9,7 @@ You can push straight to `main`:
 ```sh
 git clone https://github.com/wrouwet/rouwet.com.git
 cd rouwet.com
-# edit game.js, open index.html in your browser to test
+# edit star-catcher/game.js, open star-catcher/index.html in your browser to test
 git add .
 git commit -m "Add hearts that give an extra life"
 git push

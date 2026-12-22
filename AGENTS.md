@@ -10,8 +10,8 @@ read it too.
 A robot catches falling stars and dodges rocks. Levels get faster.
 
 - Repo: https://github.com/wrouwet/rouwet.com
-- Live game: https://wrouwet.github.io/rouwet.com/ (moving to https://rouwet.com later)
-- This guide online: https://wrouwet.github.io/rouwet.com/AGENTS.html
+- Live game: https://rouwet.com
+- This guide online: https://rouwet.com/AGENTS.html
 
 ## Where to edit
 
@@ -50,7 +50,7 @@ Other files:
    came from in the commit message). Put them in an `assets/` folder.
 7. **Keep it our own game.** Don't copy characters, art, music or levels
    from existing games.
-8. **Don't add a `CNAME` file** or change GitHub Pages settings. Wim handles the
+8. **Don't change or delete the `CNAME` file** or GitHub Pages settings. Wim handles the
    rouwet.com domain.
 9. Small commits with clear messages, one idea at a time.
 
